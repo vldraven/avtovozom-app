@@ -6,23 +6,26 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   slug: "avtovozom-app",
   version: "1.0.0",
   orientation: "portrait",
-  icon: "./assets/images/icon.png",
+  icon: "./assets/images/icon-winter-2026-v4.png",
   scheme: "avtovozom",
   userInterfaceStyle: "light",
   newArchEnabled: true,
   splash: {
-    image: "./assets/images/logo-white.png",
     resizeMode: "contain",
-    backgroundColor: "#0f172a",
+    backgroundColor: "#f1f5f9",
   },
   ios: {
+    appleTeamId: "RQ8WGC785X",
     supportsTablet: true,
+    buildNumber: "3",
     bundleIdentifier: "com.avtovozom.app",
+    entitlements: { "aps-environment": process.env.AVTOVOZOM_APNS_MODE === "development" ? "development" : "production" },
     associatedDomains: ["applinks:avtovozom.com"],
     infoPlist: {
       NSFaceIDUsageDescription: "Для быстрого входа в профиль и сообщения.",
       NSCameraUsageDescription: "Для отправки фото в чат.",
-      NSPhotoLibraryUsageDescription: "Для отправки фото в чат.",
+      NSPhotoLibraryUsageDescription: "Выберите фото автомобиля, аватар или вложение в чат.",
+      ITSAppUsesNonExemptEncryption: false,
     },
   },
   android: {
@@ -50,6 +53,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     ],
   },
   plugins: [
+    "./plugins/withXcodeFmtCompat",
+    ["expo-splash-screen", { backgroundColor: "#f1f5f9" }],
     "expo-router",
     "expo-asset",
     [
@@ -63,19 +68,19 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     "expo-secure-store",
     [
       "expo-notifications",
-      { icon: "./assets/images/icon.png", color: "#0ea5e9" },
+      { icon: "./assets/images/icon.png", color: "#0ea5e9", mode: process.env.AVTOVOZOM_APNS_MODE === "development" ? "development" : "production" },
     ],
     [
       "expo-image-picker",
       {
-        photosPermission: "Разрешите доступ к фото для отправки в чат.",
+        photosPermission: "Выберите фото автомобиля, аватар или вложение в чат.",
         cameraPermission: "Разрешите доступ к камере для отправки фото в чат.",
       },
     ],
   ],
   experiments: { typedRoutes: true },
   extra: {
-    apiUrl: process.env.EXPO_PUBLIC_API_URL ?? "http://localhost:8000",
+    apiUrl: process.env.EXPO_PUBLIC_API_URL ?? "https://api.avtovozom.com",
     eas: { projectId: process.env.EAS_PROJECT_ID ?? "" },
   },
 });

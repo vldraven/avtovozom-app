@@ -1,192 +1,99 @@
 import * as DocumentPicker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
-import FontAwesome from "@expo/vector-icons/FontAwesome";
-import { useLocalSearchParams } from "expo-router";
-import React, { useEffect, useRef, useState } from "react";
-import {
-  FlatList,
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
-
+import * as ImageManipulator from "expo-image-manipulator";
+import * as FileSystem from "expo-file-system";
+import * as Sharing from "expo-sharing";
+import { router, useLocalSearchParams, useFocusEffect } from "expo-router";
+import { useQuery } from "@tanstack/react-query";
+import { useIsFocused } from "@react-navigation/native";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { Alert, AppState, Keyboard, Text } from "react-native";
 import { api } from "../../../src/api/client";
 import type { ChatMessage } from "../../../src/api/types";
 import { useAuth } from "../../../src/auth/AuthContext";
+import { getAccessToken } from "../../../src/auth/storage";
 import { Screen } from "../../../src/components/ui";
-import { colors, radius, spacing } from "../../../src/theme/colors";
+import { Pressable } from "../../../src/components/HapticPressable";
+import { PhotoViewer } from "../../../src/components/PhotoViewer";
+import { AttachmentSheet } from "../../../src/components/AttachmentSheet";
+import { ChatThreadView, ChatAttachment } from "../../../src/components/ChatThreadView";
 import { mediaSrc } from "../../../src/utils/format";
+import { feedback } from "../../../src/utils/haptics";
 
 export default function ChatThreadScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
-  const chatId = Number(id);
-  const { me } = useAuth();
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [text, setText] = useState("");
-  const [busy, setBusy] = useState(false);
-  const listRef = useRef<FlatList>(null);
-
-  const load = async () => {
-    const data = await api.getMessages(chatId);
-    setMessages(data);
-  };
-
-  useEffect(() => {
-    load().catch(() => null);
-  }, [chatId]);
-
-  const send = async (file?: { uri: string; name: string; mimeType?: string }) => {
-    if (!text.trim() && !file) return;
-    setBusy(true);
-    try {
-      const fd = new FormData();
-      fd.append("text", text.trim());
-      if (file) {
-        fd.append("file", {
-          uri: file.uri,
-          name: file.name,
-          type: file.mimeType ?? "application/octet-stream",
-        } as unknown as Blob);
+  const {id}=useLocalSearchParams<{id:string}>(),chatId=Number(id),auth=useAuth();
+  const focused=useIsFocused();
+  const meta=useQuery({queryKey:["chats",auth.me?.id],queryFn:api.getChats,enabled:auth.isAuthenticated&&!auth.locked&&focused});
+  const chat=meta.data?.find(item=>item.id===chatId);
+  const [messages,setMessages]=useState<ChatMessage[]>([]),[text,setText]=useState("");
+  const [busy,setBusy]=useState(false),[preparing,setPreparing]=useState(false),[loading,setLoading]=useState(true),[error,setError]=useState(""),[loadError,setLoadError]=useState("");
+  const [attachment,setAttachment]=useState<ChatAttachment|null>(null),[viewer,setViewer]=useState<{uri:string;headers:Record<string,string>}|null>(null),[menuOpen,setMenuOpen]=useState(false);
+  const sending=useRef(false),picking=useRef(false),revision=useRef(0),context=useRef(0);
+  useEffect(()=>{setMessages([]);setText("");setAttachment(null);setLoading(true);setError("");setLoadError("");setViewer(null);setMenuOpen(false);setBusy(false);setPreparing(false);sending.current=false;picking.current=false;revision.current++;context.current++;return()=>{context.current++}},[chatId,auth.me?.id]);
+  useFocusEffect(useCallback(()=>{
+    let active=true,timer:ReturnType<typeof setTimeout>;
+    async function refresh(){
+      if(AppState.currentState==="active"&&auth.isAuthenticated&&!auth.locked&&Number.isFinite(chatId)){
+        const before=revision.current;
+        try{const rows=await api.getMessages(chatId);if(active){if(before===revision.current)setMessages(rows);setLoadError("")}}
+        catch(e){if(active)setLoadError(e instanceof Error?e.message:"Не удалось загрузить сообщения")}
+        finally{if(active)setLoading(false)}
       }
-      const msg = await api.sendMessage(chatId, fd);
-      setMessages((prev) => [...prev, msg]);
-      setText("");
-      setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 100);
-    } finally {
-      setBusy(false);
+      if(active)timer=setTimeout(refresh,5000);
     }
-  };
-
-  const pickFile = async () => {
-    const result = await DocumentPicker.getDocumentAsync({ copyToCacheDirectory: true });
-    if (!result.canceled && result.assets[0]) {
-      const a = result.assets[0];
-      await send({ uri: a.uri, name: a.name, mimeType: a.mimeType ?? undefined });
-    }
-  };
-
-  const pickImage = async () => {
-    const result = await ImagePicker.launchImageLibraryAsync({ quality: 0.8 });
-    if (!result.canceled && result.assets[0]) {
-      const a = result.assets[0];
-      await send({ uri: a.uri, name: a.fileName ?? "photo.jpg", mimeType: a.mimeType ?? "image/jpeg" });
-    }
-  };
-
-  return (
-    <Screen>
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
-        <FlatList
-          ref={listRef}
-          data={messages}
-          keyExtractor={(m) => String(m.id)}
-          contentContainerStyle={styles.list}
-          onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: false })}
-          renderItem={({ item }) => {
-            const mine = item.sender_user_id === me?.id;
-            return (
-              <View style={[styles.bubble, mine ? styles.mine : styles.theirs]}>
-                {item.text ? (
-                  <Text style={[styles.bubbleText, mine && styles.bubbleTextMine]}>{item.text}</Text>
-                ) : null}
-                {item.attachment_url ? (
-                  <Text style={[styles.attach, mine && styles.attachMine]}>
-                    {item.attachment_original_name || mediaSrc(item.attachment_url)}
-                  </Text>
-                ) : null}
-              </View>
-            );
-          }}
-          ListEmptyComponent={<Text style={styles.empty}>Напишите первое сообщение</Text>}
-        />
-        <View style={styles.composer}>
-          <Pressable style={styles.toolBtn} onPress={pickImage} hitSlop={6}>
-            <FontAwesome name="camera" size={18} color={colors.muted} />
-          </Pressable>
-          <Pressable style={styles.toolBtn} onPress={pickFile} hitSlop={6}>
-            <FontAwesome name="paperclip" size={18} color={colors.muted} />
-          </Pressable>
-          <TextInput
-            style={styles.input}
-            value={text}
-            onChangeText={setText}
-            placeholder="Сообщение…"
-            placeholderTextColor={colors.muted}
-            multiline
-          />
-          <Pressable
-            style={[styles.sendBtn, busy && { opacity: 0.6 }]}
-            onPress={() => send()}
-            disabled={busy}
-          >
-            <FontAwesome name="send" size={16} color="#fff" />
-          </Pressable>
-        </View>
-      </KeyboardAvoidingView>
-    </Screen>
-  );
+    void refresh();return()=>{active=false;clearTimeout(timer)};
+  },[chatId,auth.locked,auth.isAuthenticated,auth.me?.id]));
+  async function send(){
+    if(sending.current||(!text.trim()&&!attachment))return;
+    const stamp=context.current;
+    sending.current=true;revision.current++;setBusy(true);setError("");
+    try{
+      const fd=new FormData();fd.append("text",text.trim());
+      if(attachment)fd.append("file",{uri:attachment.uri,name:attachment.name,type:attachment.mimeType} as unknown as Blob);
+      const msg=await api.sendMessage(chatId,fd);if(stamp!==context.current)return;setMessages(prev=>[...prev.filter(m=>m.id!==msg.id),msg].sort((a,b)=>a.id-b.id));setText("");setAttachment(null);feedback("success");
+    }catch(e){if(stamp===context.current){setError(e instanceof Error?e.message:"Сообщение не отправлено. Попробуйте ещё раз.");feedback("error")}}
+    finally{if(stamp===context.current){revision.current++;sending.current=false;setBusy(false)}}
+  }
+  async function choose(kind:"photo"|"camera"|"file"){
+    if(picking.current||sending.current)return;const stamp=context.current;picking.current=true;setPreparing(true);setError("");
+    try{
+      if(kind==="file"){
+        const result=await DocumentPicker.getDocumentAsync({copyToCacheDirectory:true,multiple:false});if(result.canceled)return;
+        const file=result.assets[0];if((file.size??0)>15*1024*1024)throw new Error("Подойдёт файл до 15 МБ.");
+        if(stamp===context.current)setAttachment({uri:file.uri,name:file.name,mimeType:file.mimeType??"application/octet-stream"});return;
+      }
+      if(kind==="camera"){
+        const permission=await ImagePicker.requestCameraPermissionsAsync();
+        if(!permission.granted){Alert.alert("Нужен доступ к камере","Разрешите камеру в настройках iPhone или выберите фото из галереи.");return}
+      }
+      const options:ImagePicker.ImagePickerOptions={mediaTypes:["images"],allowsEditing:false,quality:1,preferredAssetRepresentationMode:ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Current};
+      const result=kind==="camera"?await ImagePicker.launchCameraAsync(options):await ImagePicker.launchImageLibraryAsync(options);
+      if(result.canceled)return;const image=result.assets[0];
+      if(image.width*image.height>60_000_000)throw new Error("Выберите фото до 60 мегапикселей.");
+      const resize=image.width>2000||image.height>2000?[{resize:image.width>=image.height?{width:2000}:{height:2000}}]:[];
+      const ready=await ImageManipulator.manipulateAsync(image.uri,resize,{compress:.85,format:ImageManipulator.SaveFormat.JPEG});
+      if(stamp===context.current)setAttachment({uri:ready.uri,name:"photo.jpg",mimeType:"image/jpeg",image:true});
+    }catch(e){if(stamp===context.current)setError(e instanceof Error?e.message:"Не удалось подготовить вложение")}
+    finally{if(stamp===context.current){picking.current=false;setPreparing(false)}}
+  }
+  function menu(){
+    Keyboard.dismiss();setMenuOpen(true);
+  }
+  async function openAttachment(item:ChatMessage){
+    try{
+      await api.me();const token=await getAccessToken(),uri=mediaSrc(item.attachment_url),headers={Authorization:`Bearer ${token}`};
+      if(/\.(jpe?g|png|webp|heic)$/i.test(item.attachment_original_name??"")){setViewer({uri,headers});return}
+      const name=(item.attachment_original_name??"file").replace(/[^a-zA-Z0-9._-]/g,"_");
+      const result=await FileSystem.downloadAsync(uri,`${FileSystem.cacheDirectory}chat-${item.id}-${name}`,{headers});
+      if(result.status!==200)throw new Error("Файл недоступен");
+      if(await Sharing.isAvailableAsync())await Sharing.shareAsync(result.uri);else Alert.alert("Просмотр файла недоступен");
+    }catch(e){setError(e instanceof Error?e.message:"Не удалось открыть вложение")}
+  }
+  if(auth.locked)return <Screen><Text style={{padding:24}}>Разблокируйте приложение, чтобы открыть переписку.</Text></Screen>;
+  if(!auth.loading&&!auth.isAuthenticated)return <Screen><Pressable onPress={()=>router.push("/auth/login")} style={{padding:24}}><Text>Войдите, чтобы открыть переписку</Text></Pressable></Screen>;
+  return <>
+    <ChatThreadView title={chat?.title||chat?.peer_display||"Переписка"} subtitle={chat?.priority_service?"Приоритетное обслуживание":"Сообщения и документы"} messages={messages} currentUserId={auth.me?.id} loading={loading} text={text} onTextChange={setText} busy={busy} preparing={preparing} error={error||loadError} attachment={attachment} onRemoveAttachment={()=>setAttachment(null)} onBack={()=>router.replace("/(tabs)/messages")} onCamera={()=>choose("camera")} onAttachments={menu} onSend={send} onOpenAttachment={openAttachment}/>
+    <AttachmentSheet visible={menuOpen} onClose={()=>setMenuOpen(false)} onSelect={kind=>{void choose(kind)}}/>
+    <PhotoViewer visible={Boolean(viewer)} photos={viewer?[viewer]:[]} onClose={()=>setViewer(null)}/>
+  </>;
 }
-
-const styles = StyleSheet.create({
-  list: { padding: spacing.lg, paddingBottom: spacing.xl, flexGrow: 1 },
-  empty: { textAlign: "center", color: colors.muted, marginTop: 40 },
-  bubble: {
-    maxWidth: "82%",
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    marginBottom: 8,
-  },
-  mine: {
-    alignSelf: "flex-end",
-    backgroundColor: colors.accent,
-    borderRadius: 14,
-    borderBottomRightRadius: 4,
-  },
-  theirs: {
-    alignSelf: "flex-start",
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 14,
-    borderBottomLeftRadius: 4,
-  },
-  bubbleText: { color: colors.text, fontSize: 15, lineHeight: 21 },
-  bubbleTextMine: { color: "#fff" },
-  attach: { fontSize: 12, color: colors.muted, marginTop: 4 },
-  attachMine: { color: "rgba(255,255,255,0.85)" },
-  composer: {
-    flexDirection: "row",
-    alignItems: "flex-end",
-    gap: 8,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.border,
-    backgroundColor: colors.surface,
-  },
-  toolBtn: { padding: 8, marginBottom: 2 },
-  input: {
-    flex: 1,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.lg,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    maxHeight: 110,
-    color: colors.text,
-    backgroundColor: colors.bg,
-    fontSize: 15,
-  },
-  sendBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: colors.accent,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-});

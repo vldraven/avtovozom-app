@@ -85,6 +85,7 @@ export default function RootLayout() {
                 headerTintColor: colors.headerText,
                 headerTitleStyle: { fontFamily: "Manrope_700Bold", color: colors.headerText },
                 headerShadowVisible: false,
+                headerTitleAlign: "center",
                 headerBackground: () => <View style={{ flex: 1, backgroundColor: colors.header }} />,
                 contentStyle: { backgroundColor: colors.bg },
               }}
@@ -102,6 +103,10 @@ export default function RootLayout() {
               <Stack.Screen name="delivery/china" options={{ title: "Доставка из Китая" }} />
               <Stack.Screen name="dealer/[id]" options={{ title: "Дилер" }} />
               <Stack.Screen name="my-requests" options={{ title: "Мои заявки" }} />
+              <Stack.Screen name="garage/add" options={{ title: "Добавить автомобиль" }} />
+              <Stack.Screen name="garage/vehicle/[id]" options={{ title: "Ваш автомобиль" }} />
+              <Stack.Screen name="garage/service" options={{ title: "Обслуживание" }} />
+              <Stack.Screen name="garage/staff" options={{ title: "Клиенты и обслуживание" }} />
               <Stack.Screen name="dealer-requests" options={{ title: "Заявки дилера" }} />
               <Stack.Screen name="blog/index" options={{ headerShown: false }} />
               <Stack.Screen name="blog/[slug]" options={{ headerShown: false, title: "Статья" }} />

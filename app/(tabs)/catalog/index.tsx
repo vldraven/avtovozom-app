@@ -2,17 +2,15 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import { router, useLocalSearchParams } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  ActivityIndicator,
+import { ActivityIndicator,
   FlatList,
-  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
-  View,
-} from "react-native";
+  View } from "react-native";
+import { Pressable } from "../../../src/components/HapticPressable";
 import FontAwesome from "@expo/vector-icons/FontAwesome";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -73,9 +71,11 @@ export default function CatalogScreen() {
   });
 
   React.useEffect(() => {
-    if (!isAuthenticated) return;
-    api.getFavoriteIds().then((r: { car_ids: number[] }) => setFavoriteIds(new Set(r.car_ids))).catch(() => null);
-  }, [isAuthenticated]);
+    let active = true;
+    setFavoriteIds(new Set());
+    if (isAuthenticated) api.getFavoriteIds().then((r: { car_ids: number[] }) => { if(active)setFavoriteIds(new Set(r.car_ids)); }).catch(() => null);
+    return () => {active = false;};
+  }, [isAuthenticated, me?.id]);
 
   const onRefresh = useCallback(() => {
     brandsQuery.refetch();
@@ -207,7 +207,7 @@ export default function CatalogScreen() {
     const msg = carsQuery.error instanceof Error ? carsQuery.error.message : "Ошибка загрузки";
     return (
       <Screen style={styles.errorBox}>
-        <EmptyState title="Не удалось загрузить каталог" subtitle={`API: ${getApiBase()}`} />
+        <EmptyState title="Не удалось загрузить каталог" />
         <ErrorText>{msg}</ErrorText>
         <Button title="Повторить" onPress={() => carsQuery.refetch()} />
       </Screen>
@@ -326,10 +326,10 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     maxWidth: 140,
   },
-  brandChipActive: { backgroundColor: colors.ink, borderColor: colors.ink },
+  brandChipActive: { backgroundColor: colors.accentSoft, borderColor: colors.accentBorder },
   brandLogo: { width: 20, height: 20 },
   brandChipText: { color: colors.text, fontSize: 13, fontWeight: "600" },
-  brandChipTextActive: { color: "#fff" },
+  brandChipTextActive: { color: colors.accentCta },
   sortChip: {
     paddingHorizontal: 12,
     paddingVertical: 8,

@@ -25,6 +25,7 @@ import type {
   TokenOut,
 } from "./types";
 import { getAccessToken, getRefreshToken, saveTokens } from "../auth/storage";
+import {PD_CONSENT_VERSION,type SubmissionConsent} from "../lib/processingConsent";
 
 type FetchOptions = {
   method?: string;
@@ -32,7 +33,16 @@ type FetchOptions = {
   token?: string | null;
   formData?: FormData;
   skipAuth?: boolean;
+  retried?: boolean;
 };
+
+async function fetchWithTimeout(url: string, options: RequestInit): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), options.body instanceof FormData ? 90_000 : 30_000);
+  try { return await fetch(url, { ...options, signal: controller.signal }); }
+  catch (error) { if (controller.signal.aborted) throw new Error("Сервер долго не отвечает. Проверьте соединение и результат действия перед повтором."); if (error instanceof TypeError) throw new Error("Не удалось связаться с сервером. Проверьте интернет и попробуйте ещё раз."); throw error; }
+  finally { clearTimeout(timer); }
+}
 
 let refreshPromise: Promise<string> | null = null;
 
@@ -41,7 +51,7 @@ async function refreshAccessToken(): Promise<string> {
   refreshPromise = (async () => {
     const refresh = await getRefreshToken();
     if (!refresh) throw new Error("Нет refresh token");
-    const res = await fetch(`${getApiBase()}/auth/refresh`, {
+    const res = await fetchWithTimeout(`${getApiBase()}/auth/refresh`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -74,16 +84,16 @@ export async function apiFetch<T>(path: string, opts: FetchOptions = {}): Promis
     headers.Authorization = `Bearer ${token}`;
   }
 
-  const res = await fetch(`${getApiBase()}${path}`, {
+  const res = await fetchWithTimeout(`${getApiBase()}${path}`, {
     method: opts.method ?? (opts.body || opts.formData ? "POST" : "GET"),
     headers,
     body: opts.formData ?? (opts.body !== undefined ? JSON.stringify(opts.body) : undefined),
   });
 
-  if (res.status === 401 && !opts.skipAuth) {
+  if (res.status === 401 && !opts.skipAuth && !opts.retried) {
     try {
       const newToken = await refreshAccessToken();
-      return apiFetch<T>(path, { ...opts, token: newToken });
+      return apiFetch<T>(path, { ...opts, token: newToken, retried: true });
     } catch {
       throw new Error("Сессия истекла");
     }
@@ -103,10 +113,10 @@ export const api = {
       body: { email, password, device_name: Device.modelName ?? "Avtovozom App" },
     }),
 
-  registerStart: (email: string, phone: string, full_name: string) =>
+  registerStart: (email: string, phone: string, full_name: string, consent:SubmissionConsent) =>
     apiFetch<{ ok: boolean; message: string }>("/auth/register/start", {
       skipAuth: true,
-      body: { email, phone, full_name },
+      body: { email, phone, full_name, ...consent },
     }),
 
   registerVerify: (email: string, code: string) =>
@@ -163,7 +173,7 @@ export const api = {
   createRequest: (car_id: number, comment = "") =>
     apiFetch<CalculationRequest>("/requests", { body: { car_id, comment } }),
 
-  createLead: (data: {
+  createLead: (data: SubmissionConsent & {
     email: string;
     phone: string;
     full_name: string;
@@ -174,7 +184,7 @@ export const api = {
     { skipAuth: true, body: data }
   ),
 
-  createFreeformLead: (data: { email: string; phone: string; full_name: string; comment: string }) =>
+  createFreeformLead: (data: SubmissionConsent & { email: string; phone: string; full_name: string; comment: string }) =>
     apiFetch<{ ok: boolean; message: string }>("/requests/freeform-lead", { skipAuth: true, body: data }),
 
   getMyRequests: () => apiFetch<CalculationRequest[]>("/requests/my"),
@@ -196,10 +206,10 @@ export const api = {
 
   getFaq: () => apiFetch<FaqItem[]>("/faq", { skipAuth: true }),
 
-  sendGuestMessage: (text: string, guest_token?: string | null) =>
+  sendGuestMessage: (text: string, guest_token: string | null, pdConsent:boolean) =>
     apiFetch<{ guest_token: string; chat_id: number; message: ChatMessage }>(
       "/public/guest-chats/messages",
-      { skipAuth: true, body: { text, guest_token: guest_token || null } }
+      { skipAuth: true, body: { text, guest_token: guest_token || null, pd_consent:pdConsent,consent_version:PD_CONSENT_VERSION } }
     ),
 
   getGuestMessages: (guestToken: string, limit = 80, offset = 0) =>

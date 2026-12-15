@@ -1,20 +1,19 @@
 import FontAwesome from "@expo/vector-icons/FontAwesome";
 import { router, useLocalSearchParams } from "expo-router";
 import React, { useEffect, useRef, useState } from "react";
-import {
-  FlatList,
+import { FlatList,
   KeyboardAvoidingView,
   Platform,
-  Pressable,
   StyleSheet,
   Text,
   TextInput,
-  View,
-} from "react-native";
+  View } from "react-native";
+import { Pressable } from "../../../src/components/HapticPressable";
 
 import { api } from "../../../src/api/client";
 import type { ChatMessage } from "../../../src/api/types";
 import { Screen } from "../../../src/components/ui";
+import {PdConsent} from "../../../src/components/PdConsent";
 import { getGuestChatToken, setGuestChatToken } from "../../../src/guestChat";
 import {
   CHAT_ENTRY_SUB_GUEST,
@@ -31,6 +30,7 @@ export default function GuestChatThreadScreen() {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [pdConsent,setPdConsent]=useState(false);
   const listRef = useRef<FlatList>(null);
 
   const load = async () => {
@@ -72,10 +72,11 @@ export default function GuestChatThreadScreen() {
   const send = async (raw?: string) => {
     const payload = (raw ?? text).trim();
     if (!payload) return;
+    if(!pdConsent){setError("Подтвердите согласие для отправки сообщения.");return}
     setBusy(true);
     setError("");
     try {
-      const res = await api.sendGuestMessage(payload, guestToken || null);
+      const res = await api.sendGuestMessage(payload, guestToken || null,pdConsent);
       await setGuestChatToken(res.guest_token);
       setGuestToken(res.guest_token);
       setMessages((prev) => [...prev, res.message]);
@@ -141,6 +142,7 @@ export default function GuestChatThreadScreen() {
           }
         />
         {error ? <Text style={styles.error}>{error}</Text> : null}
+        {!pdConsent&&<View style={{paddingHorizontal:spacing.lg}}><PdConsent checked={pdConsent} onChange={setPdConsent} guest/></View>}
         <View style={styles.composer}>
           <TextInput
             style={styles.input}
