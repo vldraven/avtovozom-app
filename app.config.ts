@@ -1,5 +1,21 @@
 import { ExpoConfig, ConfigContext } from "expo/config";
 
+function pushProjectId(config: Partial<ExpoConfig>) {
+  if (process.env.EAS_PROJECT_ID?.trim() && process.env.EXPO_PUBLIC_EAS_PROJECT_ID?.trim()
+      && process.env.EAS_PROJECT_ID.trim() !== process.env.EXPO_PUBLIC_EAS_PROJECT_ID.trim()) {
+    throw new Error("Conflicting Avtovozom Expo project IDs.");
+  }
+  const id = [process.env.EAS_PROJECT_ID, process.env.EXPO_PUBLIC_EAS_PROJECT_ID, config.extra?.eas?.projectId]
+    .find((value) => typeof value === "string" && value.trim())?.trim();
+  if (id && !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)) {
+    throw new Error("EAS_PROJECT_ID must be the Avtovozom Expo project UUID.");
+  }
+  if (!id && process.env.AVTOVOZOM_REQUIRE_PUSH === "1") {
+    throw new Error("Missing EAS_PROJECT_ID for the Avtovozom push build.");
+  }
+  return id;
+}
+
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: "Avtovozom",
@@ -17,7 +33,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   ios: {
     appleTeamId: "RQ8WGC785X",
     supportsTablet: true,
-    buildNumber: "3",
+    buildNumber: "5",
     bundleIdentifier: "com.avtovozom.app",
     entitlements: { "aps-environment": process.env.AVTOVOZOM_APNS_MODE === "development" ? "development" : "production" },
     associatedDomains: ["applinks:avtovozom.com"],
@@ -54,17 +70,11 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   },
   plugins: [
     "./plugins/withXcodeFmtCompat",
+    "./plugins/withDriveFeedback",
     ["expo-splash-screen", { backgroundColor: "#f1f5f9" }],
     "expo-router",
     "expo-asset",
-    [
-      "expo-font",
-      {
-        fonts: [
-          "./node_modules/@expo/vector-icons/build/vendor/react-native-vector-icons/Fonts/FontAwesome.ttf",
-        ],
-      },
-    ],
+    "expo-font",
     "expo-secure-store",
     [
       "expo-notifications",
@@ -81,6 +91,6 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   experiments: { typedRoutes: true },
   extra: {
     apiUrl: process.env.EXPO_PUBLIC_API_URL ?? "https://api.avtovozom.com",
-    eas: { projectId: process.env.EAS_PROJECT_ID ?? "" },
+    eas: { projectId: pushProjectId(config) },
   },
 });
