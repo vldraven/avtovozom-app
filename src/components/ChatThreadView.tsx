@@ -1,5 +1,5 @@
-import React, { useEffect, useRef } from "react";
-import { ActivityIndicator, FlatList, Image, KeyboardAvoidingView, Platform, StyleSheet, Text, TextInput, View } from "react-native";
+import React, { useEffect, useRef, useState } from "react";
+import { ActivityIndicator, FlatList, Image, Keyboard, KeyboardAvoidingView, Platform, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ChatMessage } from "../api/types";
 import { colors } from "../theme/colors";
@@ -24,6 +24,17 @@ function messageTime(value: string) {
 
 export function ChatThreadView(props: Props) {
   const insets = useSafeAreaInsets(), list = useRef<FlatList<ChatMessage>>(null), nearBottom = useRef(true);
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
+  useEffect(() => {
+    const showEvent = Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
+    const hideEvent = Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
+    const show = Keyboard.addListener(showEvent, () => setKeyboardOpen(true));
+    const hide = Keyboard.addListener(hideEvent, () => setKeyboardOpen(false));
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
   const latest = props.messages[props.messages.length - 1];
   useEffect(() => { if (latest?.sender_user_id === props.currentUserId) nearBottom.current = true; }, [latest?.id, props.currentUserId]);
   const canSend = !props.busy && !props.preparing && (Boolean(props.text.trim()) || Boolean(props.attachment));
@@ -33,7 +44,7 @@ export function ChatThreadView(props: Props) {
       <View style={s.managerAvatar}><InterfaceIcon name="headset" size={23}/></View>
       <View style={s.headerBody}><Text style={s.title} numberOfLines={1}>{props.title}</Text><Text style={s.subtitle} numberOfLines={1}>{props.subtitle}</Text></View>
     </View>
-    <KeyboardAvoidingView style={s.keyboard} behavior={Platform.OS === "ios" ? "padding" : undefined} keyboardVerticalOffset={insets.top + 70}>
+    <KeyboardAvoidingView style={s.keyboard} behavior={Platform.OS === "ios" ? "padding" : undefined} keyboardVerticalOffset={0}>
       <FlatList ref={list} data={props.messages} keyExtractor={message => String(message.id)} contentContainerStyle={s.list} keyboardDismissMode="interactive" keyboardShouldPersistTaps="handled"
         onScroll={event => { const n = event.nativeEvent; nearBottom.current = n.contentSize.height - n.layoutMeasurement.height - n.contentOffset.y < 100; }} scrollEventThrottle={100}
         onContentSizeChange={() => { if (nearBottom.current) list.current?.scrollToEnd({ animated: false }); }}
@@ -53,9 +64,9 @@ export function ChatThreadView(props: Props) {
       {props.preparing && <View style={s.preparation}><PhotoPreparation visible/></View>}
       {props.attachment && <View style={s.preview}>{props.attachment.image ? <Image source={{ uri: props.attachment.uri }} style={s.previewImage}/> : <View style={s.documentIcon}><InterfaceIcon name="file"/></View>}<View style={s.previewBody}><Text style={s.previewName} numberOfLines={2}>{props.attachment.name}</Text><Text style={s.previewLabel}>Готово к отправке</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Убрать вложение" disabled={props.busy} onPress={props.onRemoveAttachment} style={s.tool}><InterfaceIcon name="close" size={21} color={colors.muted}/></Pressable></View>}
       {props.busy && <Text accessibilityLiveRegion="polite" style={s.status}>Отправляем{props.attachment ? " вложение" : " сообщение"}…</Text>}
-      <View style={s.composer}>
+      <View style={[s.composer, { paddingBottom: keyboardOpen ? 8 : Math.max(insets.bottom, 8) }]}>
         <Pressable accessibilityRole="button" accessibilityLabel="Прикрепить фото или файл" disabled={props.busy || props.preparing} onPress={props.onAttachments} style={s.tool}><InterfaceIcon name="clip" size={24}/></Pressable>
-        <View style={s.inputWrap}><TextInput accessibilityLabel="Сообщение" editable={!props.busy} style={s.input} value={props.text} onChangeText={props.onTextChange} placeholder="Сообщение…" placeholderTextColor={colors.muted} multiline/><Pressable accessibilityRole="button" accessibilityLabel="Открыть камеру" disabled={props.busy || props.preparing} onPress={props.onCamera} style={s.camera}><InterfaceIcon name="camera" size={22} color={colors.muted}/></Pressable></View>
+        <View style={s.inputWrap}><TextInput accessibilityLabel="Сообщение" editable={!props.busy} style={s.input} value={props.text} onChangeText={props.onTextChange} placeholder="Сообщение…" placeholderTextColor={colors.muted} multiline scrollEnabled textAlignVertical="center"/><Pressable accessibilityRole="button" accessibilityLabel="Открыть камеру" disabled={props.busy || props.preparing} onPress={props.onCamera} style={s.camera}><InterfaceIcon name="camera" size={22} color={colors.muted}/></Pressable></View>
         <Pressable accessibilityRole="button" accessibilityLabel="Отправить сообщение" style={[s.send, !canSend && s.sendDisabled]} disabled={!canSend} onPress={props.onSend}>{props.busy ? <ActivityIndicator color={colors.surface}/> : <InterfaceIcon name="send" size={23} color={canSend ? "white" : colors.muted}/>}</Pressable>
       </View>
     </KeyboardAvoidingView>
@@ -66,6 +77,6 @@ const s = StyleSheet.create({
   page: { flex: 1, backgroundColor: colors.bg }, header: { flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: colors.surface, paddingHorizontal: 12, paddingBottom: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border }, back: { width: 36, height: 46, alignItems: "center", justifyContent: "center" }, managerAvatar: { width: 42, height: 42, borderRadius: 15, alignItems: "center", justifyContent: "center", backgroundColor: colors.accentSoft }, headerBody: { flex: 1, gap: 4, paddingRight: 12 }, title: { fontFamily: "Manrope_700Bold", fontSize: 15, lineHeight: 21, color: colors.ink }, subtitle: { fontFamily: "Manrope_400Regular", fontSize: 11, lineHeight: 16, color: colors.muted }, keyboard: { flex: 1 },
   list: { padding: 18, paddingBottom: 24, flexGrow: 1 }, loader: { marginTop: 40 }, empty: { flex: 1, alignItems: "center", justifyContent: "center", paddingVertical: 50, gap: 10 }, emptyIcon: { width: 64, height: 64, borderRadius: 23, backgroundColor: colors.accentSoft, alignItems: "center", justifyContent: "center", marginBottom: 4 }, emptyTitle: { fontFamily: "Manrope_700Bold", fontSize: 17, color: colors.ink }, emptySubtitle: { fontFamily: "Manrope_400Regular", fontSize: 13, lineHeight: 21, textAlign: "center", color: colors.muted },
   bubble: { maxWidth: "86%", paddingHorizontal: 14, paddingTop: 11, paddingBottom: 7, marginBottom: 10, borderRadius: 20 }, mine: { alignSelf: "flex-end", backgroundColor: colors.accentCta, borderBottomRightRadius: 6 }, theirs: { alignSelf: "flex-start", backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderBottomLeftRadius: 6 }, message: { color: colors.ink, fontFamily: "Manrope_400Regular", fontSize: 15, lineHeight: 23 }, white: { color: colors.surface }, time: { fontFamily: "Manrope_400Regular", fontSize: 10, lineHeight: 15, color: colors.muted, alignSelf: "flex-end", marginTop: 3 }, filename: { flexShrink: 1, fontSize: 12, lineHeight: 18, color: colors.accentCta }, fileRow: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 7 }, messagePhoto: { width: 215, height: 162, maxWidth: "100%", borderRadius: 12, marginTop: 5 },
-  composer: { flexDirection: "row", alignItems: "flex-end", gap: 6, paddingHorizontal: 10, paddingVertical: 10, backgroundColor: colors.surface, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border }, tool: { width: 40, minHeight: 46, alignItems: "center", justifyContent: "center" }, inputWrap: { flex: 1, flexDirection: "row", alignItems: "flex-end", backgroundColor: colors.bg, borderRadius: 24, borderWidth: 1, borderColor: colors.border }, input: { flex: 1, minHeight: 46, maxHeight: 142, paddingLeft: 15, paddingRight: 4, paddingVertical: 12, color: colors.ink, fontFamily: "Manrope_400Regular", fontSize: 14, lineHeight: 21 }, camera: { width: 40, height: 46, alignItems: "center", justifyContent: "center" }, send: { width: 46, height: 46, borderRadius: 23, backgroundColor: colors.accentCta, alignItems: "center", justifyContent: "center" }, sendDisabled: { backgroundColor: colors.accentSoft },
+  composer: { flexDirection: "row", alignItems: "flex-end", gap: 6, paddingHorizontal: 10, paddingTop: 8, backgroundColor: colors.surface, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border }, tool: { width: 40, height: 44, alignItems: "center", justifyContent: "center" }, inputWrap: { flex: 1, flexDirection: "row", alignItems: "flex-end", backgroundColor: colors.bg, borderRadius: 22, borderWidth: 1, borderColor: colors.border }, input: { flex: 1, minHeight: 40, maxHeight: 132, paddingLeft: 14, paddingRight: 4, paddingTop: 9, paddingBottom: 9, color: colors.ink, fontFamily: "Manrope_400Regular", fontSize: 16, lineHeight: 21 }, camera: { width: 40, height: 40, alignItems: "center", justifyContent: "center" }, send: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.accentCta, alignItems: "center", justifyContent: "center", marginBottom: 0 }, sendDisabled: { backgroundColor: colors.accentSoft },
   error: { fontSize: 13, lineHeight: 19, color: colors.danger, paddingHorizontal: 16, paddingVertical: 8 }, preparation: { paddingHorizontal: 12, paddingBottom: 8 }, status: { fontSize: 12, color: colors.accentCta, paddingHorizontal: 16, paddingVertical: 8 }, preview: { padding: 12, gap: 12, flexDirection: "row", alignItems: "center", backgroundColor: colors.accentSoft }, previewImage: { width: 50, height: 50, borderRadius: 12 }, documentIcon: { width: 46, height: 50, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: colors.surface }, previewBody: { flex: 1, gap: 4 }, previewName: { fontFamily: "Manrope_600SemiBold", fontSize: 13, color: colors.ink }, previewLabel: { fontSize: 11, color: colors.muted },
 });

@@ -2,12 +2,14 @@ import { InterfaceIcon } from "../../../src/components/InterfaceIcon";
 import { router, useLocalSearchParams } from "expo-router";
 import React, { useEffect, useRef, useState } from "react";
 import { FlatList,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   StyleSheet,
   Text,
   TextInput,
   View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Pressable } from "../../../src/components/HapticPressable";
 
 import { api } from "../../../src/api/client";
@@ -90,18 +92,31 @@ export default function GuestChatThreadScreen() {
   };
 
   const showPrompts = messages.length === 0;
+  const insets = useSafeAreaInsets();
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
+
+  useEffect(() => {
+    const showEvent = Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
+    const hideEvent = Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
+    const show = Keyboard.addListener(showEvent, () => setKeyboardOpen(true));
+    const hide = Keyboard.addListener(hideEvent, () => setKeyboardOpen(false));
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
 
   return (
     <Screen>
-      <View style={styles.topBar}>
-        <Pressable onPress={() => router.back()} hitSlop={8} style={styles.backBtn}>
+      <View style={[styles.topBar, { paddingTop: insets.top + 8 }]}>
+        <Pressable accessibilityRole="button" accessibilityLabel="К списку чатов" onPress={() => router.back()} hitSlop={12} style={styles.backBtn}>
           <InterfaceIcon name="back" size={16} color={colors.accent} />
           <Text style={styles.backText}>Чаты</Text>
         </Pressable>
         <Text style={styles.topTitle}>{CHAT_ENTRY_TITLE_GUEST}</Text>
         <Text style={styles.topSub}>{CHAT_ENTRY_SUB_GUEST}</Text>
       </View>
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined} keyboardVerticalOffset={0}>
         <FlatList
           ref={listRef}
           data={messages}
@@ -143,7 +158,7 @@ export default function GuestChatThreadScreen() {
         />
         {error ? <Text style={styles.error}>{error}</Text> : null}
         {!pdConsent&&<View style={{paddingHorizontal:spacing.lg}}><PdConsent checked={pdConsent} onChange={setPdConsent} guest/></View>}
-        <View style={styles.composer}>
+        <View style={[styles.composer, { paddingBottom: keyboardOpen ? 8 : Math.max(insets.bottom, 8) }]}>
           <TextInput
             style={styles.input}
             value={text}
@@ -151,6 +166,8 @@ export default function GuestChatThreadScreen() {
             placeholder="Сообщение…"
             placeholderTextColor={colors.muted}
             multiline
+            scrollEnabled
+            textAlignVertical="center"
           />
           <Pressable
             style={[styles.sendBtn, busy && { opacity: 0.6 }]}
@@ -168,13 +185,13 @@ export default function GuestChatThreadScreen() {
 const styles = StyleSheet.create({
   topBar: {
     paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.sm,
+    paddingBottom: spacing.sm,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.border,
     backgroundColor: colors.surface,
     gap: 2,
   },
-  backBtn: { flexDirection: "row", alignItems: "center", gap: 4, marginBottom: 2 },
+  backBtn: { flexDirection: "row", alignItems: "center", alignSelf: "flex-start", gap: 4, minHeight: 44, marginBottom: 2 },
   backText: { color: colors.accent, fontWeight: "700", fontSize: 14 },
   topTitle: { fontSize: 16, fontWeight: "800", color: colors.text },
   topSub: { fontSize: 12, color: colors.muted },
@@ -234,7 +251,7 @@ const styles = StyleSheet.create({
     alignItems: "flex-end",
     gap: 8,
     paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
+    paddingTop: 8,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.border,
     backgroundColor: colors.surface,
@@ -243,13 +260,16 @@ const styles = StyleSheet.create({
     flex: 1,
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: radius.lg,
+    borderRadius: 22,
     paddingHorizontal: 14,
-    paddingVertical: 10,
-    maxHeight: 110,
+    paddingTop: 9,
+    paddingBottom: 9,
+    minHeight: 40,
+    maxHeight: 132,
     color: colors.text,
     backgroundColor: colors.bg,
-    fontSize: 15,
+    fontSize: 16,
+    lineHeight: 21,
   },
   sendBtn: {
     width: 44,
